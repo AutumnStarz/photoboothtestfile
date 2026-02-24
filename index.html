@@ -1,0 +1,170 @@
+<!DOCTYPE html>
+<html>
+
+<head>
+    <meta charset="utf-8">
+    <title>Photobooth</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Chewy&display=swap" rel="stylesheet">
+    <script async src="https://docs.opencv.org/4.x/opencv.js" onload="onOpenCvReady();"></script>
+    <style>
+        body {
+            text-align: center;
+            background-image: url("imgs/bg.jpg");
+            background-size: cover;
+            background-position: center;
+            background-repeat: no-repeat;
+            background-attachment: fixed;
+            color: rgb(0, 0, 0);
+            font-family: "Chewy", system-ui;
+        }
+
+        video,
+        canvas {
+            border: 3px solid white;
+            border-radius: 10px;
+            filter: drop-shadow(5px 5px rgba(97, 27, 64, 0.451));
+            background-color: rgb(85, 14, 41);
+        }
+
+        button,
+        select {
+            margin: 10px;
+            padding: 10px;
+            font-size: 16px;
+            border-radius: 8px;
+            border: none;
+            background: rgb(255, 255, 255);
+        }
+    </style>
+</head>
+
+<body>
+
+    <h1>✧˖° Photobooth °˖✧</h1>
+
+    <video id="video" width="640" height="480" autoplay playsinline></video>
+    <canvas id="canvas" width="640" height="480"></canvas>
+
+    <br>
+
+    <select id="effect">
+        <option value="normal">Normal</option>
+        <option value="gray">Grayscale</option>
+        <option value="edges">Edge Detection</option>
+        <option value="cartoon">Cartoon</option>
+        <option value="ascii">ASCII Art</option>
+    </select>
+
+    <button onclick="takePhoto()">Capture/Save</button>
+    <a id="downloadLink" style="display:none;"></a>
+
+    <script>
+        let video = document.getElementById('video');
+        let canvas = document.getElementById('canvas');
+        let ctx = canvas.getContext('2d');
+        let streaming = false;
+        let src, dst;
+
+        //start and access webcame
+        function onOpenCvReady() {
+            navigator.mediaDevices.getUserMedia({ video: true, audio: false })
+                .then(function (stream) {
+                    video.srcObject = stream;
+                    video.play();
+                })
+                .catch(function (err) {
+                    console.error("Error accessing webcam: " + err);
+                });
+
+            video.addEventListener("canplay", function () {
+                if (!streaming) {
+                    streaming = true;
+                    startProcessing();
+                }
+            }, false);
+        }
+
+        //processing
+        function startProcessing() {
+            src = new cv.Mat(video.height, video.width, cv.CV_8UC4);
+            dst = new cv.Mat(video.height, video.width, cv.CV_8UC4);
+            requestAnimationFrame(processVideo);
+        }
+        //effects on video
+        function processVideo() {
+            ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+            let imageData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+            src.data.set(imageData.data);
+
+            let effect = document.getElementById("effect").value;
+
+            switch (effect) {
+                case "gray": //basic gray effect
+                    cv.cvtColor(src, dst, cv.COLOR_RGBA2GRAY);
+                    cv.cvtColor(dst, dst, cv.COLOR_GRAY2RGBA);
+                    break;
+
+                case "edges": //basic edge detection
+                    cv.cvtColor(src, dst, cv.COLOR_RGBA2GRAY);
+                    cv.Canny(dst, dst, 50, 150);
+                    cv.cvtColor(dst, dst, cv.COLOR_GRAY2RGBA);
+                    break;
+
+                case "cartoon": //edges (morphed into a carttoony effect)
+                    let gray = new cv.Mat();
+                    let edges = new cv.Mat();
+                    cv.cvtColor(src, gray, cv.COLOR_RGBA2GRAY);
+                    cv.medianBlur(gray, gray, 7);
+                    cv.adaptiveThreshold(gray, edges, 255,
+                        cv.ADAPTIVE_THRESH_MEAN_C,
+                        cv.THRESH_BINARY, 9, 2);
+                    cv.cvtColor(edges, edges, cv.COLOR_GRAY2RGBA);
+                    cv.bitwise_and(src, edges, dst);
+                    gray.delete();
+                    edges.delete();
+                    break;
+
+                case "ascii": //ascii arty
+                    cv.cvtColor(src, dst, cv.COLOR_RGBA2GRAY);
+
+                    let asciiChars = "@#S%?*+;:,. "; //can add/change symbols
+                    let cellSize = 10; //can be altered for more 'detail'(?)  
+                    ctx.clearRect(0, 0, canvas.width, canvas.height);
+                    ctx.fillStyle = "white";
+                    ctx.font = cellSize + "px monospace";
+
+                    for (let y = 0; y < dst.rows; y += cellSize) {
+                        for (let x = 0; x < dst.cols; x += cellSize) {
+                            let pixel = dst.ucharPtr(y, x)[0];
+                            let charIndex = Math.floor((pixel / 255) * (asciiChars.length - 1));
+                            let char = asciiChars[charIndex];
+                            ctx.fillText(char, x, y);
+                        }
+                    }
+
+                    requestAnimationFrame(processVideo);
+                    return;
+
+                default:
+                    src.copyTo(dst);
+            }
+
+            let output = new ImageData(new Uint8ClampedArray(dst.data), dst.cols, dst.rows);
+            ctx.putImageData(output, 0, 0);
+
+            requestAnimationFrame(processVideo);
+        }
+        //capture image (saves [not automatically duh])
+        function takePhoto() {
+            let link = document.getElementById('downloadLink');
+            link.href = canvas.toDataURL("image/png");
+            link.download = "photobooth.png";
+            link.click();
+        }
+    </script>
+
+</body>
+
+</html>
